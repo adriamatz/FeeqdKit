@@ -69,6 +69,7 @@ package enum StringKey: String, CaseIterable, Sendable {
     case chatQuotaExceeded = "chat.quotaExceeded"
     case chatTooLong = "chat.tooLong"
     case chatUnread = "chat.unread"
+    case repliesNew = "replies.new"
     case reviewMessage = "review.message"
     case reviewTitle = "review.title"
     case reviewButton = "review.button"

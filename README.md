@@ -2,7 +2,7 @@
 
 In-app feedback for iOS: requests with votes, comments, a way to ask for something new, and a private chat with your team, backed by [Feeqd](https://feeqd.com). SwiftUI, iOS 16+, no dependencies.
 
-> **0.5.2.** Talks to production out of the box. You need a Feeqd plan that includes the iOS SDK, and the publishable key from **App & SDK** in the dashboard.
+> **0.5.3.** Talks to production out of the box. You need a Feeqd plan that includes the iOS SDK, and the publishable key from **App & SDK** in the dashboard.
 
 ## Installation
 
@@ -11,7 +11,7 @@ In Xcode: **File → Add Package Dependencies…** and paste `https://github.com
 Or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/adriamatz/FeeqdKit", from: "0.5.2")
+.package(url: "https://github.com/adriamatz/FeeqdKit", from: "0.5.3")
 ```
 
 and add `FeeqdKit` to your target's dependencies.
@@ -95,6 +95,19 @@ if board.hasNew {
 
 It counts the public requests other people sent since this user last had the list open in `FeedbackView`, across the boards that screen shows. A user who never opened it gets 0, not the whole board; opening the list brings it back to 0, and `reset()` forgets the visits. It reads the newest page only, so the count stops at 100 per board. Call it again when the feedback screen closes.
 
+
+### The team replied
+
+When your team answers one of this user's own requests, `FeedbackView` shows "The team replied" over the list, with a red dot, until they open it. For a dot on your own entry point, like the chat's unread:
+
+```swift
+let replies = await Feeqd.repliesStatus()        // one request per board; fails closed
+if replies.hasNew {
+    // a dot on your entry point; replies.unreadRequests says how many
+}
+```
+
+Only the team's replies count, never another user's comment, and only on requests sent from this install (or by this signed-in user). The first time it runs, what is already there counts as read. A reply stays new until the user opens that request; `reset()` forgets it all. Call it again when the feedback screen closes.
 
 ### Who may add requests
 

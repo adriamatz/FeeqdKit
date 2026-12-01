@@ -2,7 +2,7 @@ import Foundation
 import os
 
 package enum FeeqdCoreVersion {
-    package static let current = "0.5.2"
+    package static let current = "0.5.3"
 }
 
 package struct ClientConfiguration: Sendable {

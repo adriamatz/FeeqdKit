@@ -33,7 +33,7 @@ Swift Package Manager, product `FeeqdKit`, always at the newest release: look th
 remember, and use Up to Next Major Version from it. The version below may be behind.
 
 ```swift
-.package(url: "https://github.com/adriamatz/FeeqdKit", from: "0.5.2")
+.package(url: "https://github.com/adriamatz/FeeqdKit", from: "0.5.3")
 ```
 
 In an Xcode project: File → Add Package Dependencies… → `https://github.com/adriamatz/FeeqdKit`, and add `FeeqdKit` to the app target.
@@ -74,6 +74,9 @@ let status = await Feeqd.chatStatus()    // FeeqdChatStatus(isAvailable:, hasUnr
 
 // Feedback entry point of your own: requests new since the user last opened the board.
 let board = await Feeqd.boardStatus()    // FeeqdBoardStatus(newRequests:), .hasNew
+
+// Same entry point: the team replied to one of this user's own requests and they have not opened it.
+let replies = await Feeqd.repliesStatus()   // FeeqdRepliesStatus(unreadRequests:), .hasNew
 
 // Types
 FeeqdTheme(primary:, background:, surface:, textPrimary:, textSecondary:,

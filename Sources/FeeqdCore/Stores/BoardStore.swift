@@ -26,6 +26,8 @@ package final class BoardStore: ObservableObject {
     /// What this device sent, public or not: the "Mine" tab, and the source of the requests
     /// only their author sees, which the list shows on top.
     @Published package private(set) var mine: [Entry] = []
+    /// The user's own requests with a team reply they have not opened yet.
+    @Published package private(set) var repliedIDs: Set<String> = []
     /// Requests opened from outside the list (a roadmap card) that its loaded pages don't hold:
     /// their detail still reads, votes and counts like any other.
     @Published package private(set) var opened: [String: Entry] = [:]
@@ -240,6 +242,7 @@ package final class BoardStore: ObservableObject {
                 if let fetched = await votes { votedIDs = fetched }
             }
             phase = .loaded
+            await refreshReplies()
             await loadRest()
         } catch {
             if FeeqdError.isCancellation(error) {
@@ -317,6 +320,28 @@ package final class BoardStore: ObservableObject {
         guard let board = boardID else { return }
         let newest = entries.map(\.createdAt).max() ?? now
         BoardVisits(defaults: defaults).markSeen(board, at: max(now, newest))
+    }
+
+    /// The user's own requests the team replied to, newest first, for the row over the list.
+    package var replied: [Entry] {
+        mine.filter { repliedIDs.contains($0.id) }
+    }
+
+    /// Reads which of `mine` have a team reply not seen yet. Quiet on failure.
+    package func refreshReplies() async {
+        guard let board = boardID, !mine.isEmpty else { return }
+        repliedIDs = await ReplyNews.unread(client, boardID: board, mine: mine, marks: ReplyMarks(defaults: defaults))
+    }
+
+    /// The user has their request open, with these comments on screen: nothing on it is new now.
+    /// Not theirs, nothing happens.
+    package func markRepliesSeen(entryID: String, comments: [Comment], now: Date = Date()) {
+        guard let entry = mine.first(where: { $0.id == entryID }) else { return }
+        let published = comments.filter { !$0.isPendingSend && !$0.isPendingModeration }
+        ReplyMarks(defaults: defaults).markSeen(
+            entryID, count: max(entry.commentCount, published.count), newest: published.map(\.createdAt).max(), now: now
+        )
+        repliedIDs.remove(entryID)
     }
 
     // MARK: Votes

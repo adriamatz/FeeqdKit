@@ -38,6 +38,11 @@ struct EntryDetailScreen: View {
             if let seed { store.open(seed) }
             if store.needsLoad { Task { await store.load() } }
             await comments.load(ownInReview: (store.entry(id: entryID) ?? seed)?.onlyYou == true)
+            // The user's own request, read: the team's reply is not new any more.
+            if comments.phase == .loaded { store.markRepliesSeen(entryID: entryID, comments: comments.comments) }
+        }
+        .onDisappear {
+            if comments.phase == .loaded { store.markRepliesSeen(entryID: entryID, comments: comments.comments) }
         }
         .alert(
             strings(.errorTitle),

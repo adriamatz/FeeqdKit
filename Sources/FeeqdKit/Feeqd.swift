@@ -121,6 +121,7 @@ public enum Feeqd {
             // Their payment went with them; whether the SDK knows who pays stays.
             if context.submitGate.pays != nil { context.submitGate.setPays(false) }
             BoardVisits().clear()
+            ReplyMarks().clear()
             await MainActor.run { NotificationCenter.default.post(name: didReset, object: nil) }
         }
     }
@@ -176,6 +177,30 @@ public enum Feeqd {
         guard let context, let config = try? await context.client.config() else { return FeeqdBoardStatus(newRequests: 0) }
         let boards = BoardNews.boardIDs(config: config, preferredBoardID: context.preferredBoardID)
         return FeeqdBoardStatus(newRequests: await BoardNews.count(context.client, lastSeen: BoardVisits().lastSeen(boards)))
+    }
+
+    /// How many of this user's own requests have a reply from your team they have not opened
+    /// yet, to badge your own entry point the way the chat's unread does:
+    ///
+    /// ```swift
+    /// let replies = await Feeqd.repliesStatus()
+    /// if replies.hasNew { /* a red dot on your "Feedback" row */ }
+    /// ```
+    ///
+    /// Only the team's replies count: another user's comment never does. Own means sent from
+    /// this install (or by this signed-in user). The first time, what is there already counts
+    /// as seen; from then on, a reply stays new until the user opens that request in
+    /// `FeedbackView`. Fails closed: without network or before `configure`, 0. One request per
+    /// board, plus one per request whose comment count grew since it was last checked.
+    public static func repliesStatus() async -> FeeqdRepliesStatus {
+        guard let context, let config = try? await context.client.config() else { return FeeqdRepliesStatus(unreadRequests: 0) }
+        let marks = ReplyMarks()
+        var total = 0
+        for board in BoardNews.boardIDs(config: config, preferredBoardID: context.preferredBoardID) {
+            guard let mine = try? await context.client.mine(boardID: board) else { continue }
+            total += await ReplyNews.unread(context.client, boardID: board, mine: mine, marks: marks).count
+        }
+        return FeeqdRepliesStatus(unreadRequests: total)
     }
 
     /// The private chat with your team on its own, for when you want it somewhere other than
@@ -365,6 +390,17 @@ public struct FeeqdBoardStatus: Sendable, Equatable {
 
     public init(newRequests: Int) {
         self.newRequests = newRequests
+    }
+}
+
+/// The answer of `Feeqd.repliesStatus()`.
+public struct FeeqdRepliesStatus: Sendable, Equatable {
+    /// The user's own requests with a team reply they have not opened yet.
+    public let unreadRequests: Int
+    public var hasNew: Bool { unreadRequests > 0 }
+
+    public init(unreadRequests: Int) {
+        self.unreadRequests = unreadRequests
     }
 }
 

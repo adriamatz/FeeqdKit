@@ -14,6 +14,9 @@ final class HubModel: ObservableObject {
     @Published private(set) var config: SDKConfig = .fallback
     @Published private(set) var plan = HubPlan.make(config: .fallback, preferredBoardID: nil)
     @Published var chat = ChatStatus.unavailable
+    /// The boards where the team replied to one of the user's requests and they have not opened
+    /// it yet: a red dot on that board's card or chip.
+    @Published private(set) var repliedBoards: Set<String> = []
     /// The app's say (`Feeqd.setCanSubmit`, and whether the user pays), kept here so the "+"
     /// redraws when it changes.
     @Published private(set) var gate: SubmitGate.State
@@ -55,6 +58,7 @@ final class HubModel: ObservableObject {
                 Task { await roadmap.load(boards: resolved.boards, columns: plan.columns, order: plan.order, roadmapID: plan.roadmapID) }
             }
             await refreshChat()
+            await refreshReplies()
         } catch {
             if FeeqdError.isCancellation(error) { return }
             phase = .failed(FeeqdError.wrap(error))
@@ -84,6 +88,15 @@ final class HubModel: ObservableObject {
             return
         }
         chat = await ChatStatus.check(client, acceptingNew: config.acceptingConversations)
+    }
+
+    func refreshReplies() async {
+        var boards: Set<String> = []
+        for case let .board(id, _) in plan.sections.map(\.kind) {
+            guard let mine = try? await client.mine(boardID: id) else { continue }
+            if !(await ReplyNews.unread(client, boardID: id, mine: mine, marks: ReplyMarks())).isEmpty { boards.insert(id) }
+        }
+        repliedBoards = boards
     }
 
     func store(for boardID: String) -> BoardStore {
@@ -172,6 +185,10 @@ package struct HubScreen: View {
                     styled(sectionScreen(openedSection, fromHome: true))
                 }
             }
+            .onChange(of: openedSection) { section in
+                // Back on the front page: a reply opened in there is not new any more.
+                if section == nil { Task { await model.refreshReplies() } }
+            }
             .navigationDestination(isPresented: $showingChat) {
                 styled(ChatScreen(client: context.client))
             }
@@ -208,7 +225,8 @@ package struct HubScreen: View {
         case .loaded:
             if plan.style == .home {
                 HomeScreen(
-                    plan: plan, chat: model.chat, label: label(for:), openSection: { openedSection = $0 },
+                    plan: plan, chat: model.chat, repliedBoards: model.repliedBoards, label: label(for:),
+                    openSection: { openedSection = $0 },
                     showsNote: !model.config.behaviour.listNoteHidden
                 ) {
                     showingChat = true
@@ -356,7 +374,12 @@ package struct HubScreen: View {
                     Button {
                         selected = section.id
                     } label: {
-                        Text(label(for: section))
+                        HStack(spacing: 6) {
+                            Text(label(for: section))
+                            if let id = section.boardID, model.repliedBoards.contains(id), !on {
+                                Circle().fill(.red).frame(width: 7, height: 7)
+                            }
+                        }
                             .font(.subheadline.weight(on ? .semibold : .medium))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -622,6 +645,23 @@ struct BoardListView: View {
                 .listSectionSeparator(.hidden)
                 .listRowBackground(theme.background)
             }
+            if browsing, !store.replied.isEmpty {
+                // Like the chat's unread: the team answered the user, and this is where to read it.
+                Section {
+                    ForEach(store.replied) { entry in
+                        Button {
+                            opened = entry
+                        } label: {
+                            TeamRepliedRow(title: entry.title)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    }
+                }
+                .listSectionSeparator(.hidden)
+                .listRowBackground(theme.background)
+            }
             if store.order == .status && browsing && !rows.isEmpty {
                 // By status: each status's name over its requests, the furthest along first. The
                 // names are rows, not section headers, which would put a table's gap around each.
@@ -709,12 +749,44 @@ struct BoardListView: View {
     }
 }
 
+/// "The team replied" over the list, for one of the user's own requests.
+private struct TeamRepliedRow: View {
+    let title: String
+
+    @Environment(\.feeqdStrings) private var strings
+    @Environment(\.feeqdTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle().fill(.red).frame(width: 10, height: 10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(strings(.repliesNew))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.textPrimary)
+                Text(title)
+                    .font(.footnote)
+                    .foregroundStyle(theme.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(theme.textSecondary)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: theme.cornerRadius + 2, style: .continuous).fill(theme.surface))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Front page
 
 /// The "Support first" front door: the chat on top, a card per section below.
 struct HomeScreen: View {
     let plan: HubPlan
     let chat: ChatStatus
+    var repliedBoards: Set<String> = []
     let label: (HubSection) -> String
     let openSection: (HubSection) -> Void
     /// The dashboard can keep the team's message without showing it.
@@ -765,6 +837,12 @@ struct HomeScreen: View {
                                     .frame(width: 36, height: 36)
                                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint(for: section).opacity(0.15)))
                                 Text(label(section)).font(.headline).foregroundStyle(theme.textPrimary)
+                                if let id = section.boardID, repliedBoards.contains(id) {
+                                    HStack(spacing: 6) {
+                                        Circle().fill(.red).frame(width: 8, height: 8)
+                                        Text(strings(.repliesNew)).font(.caption).foregroundStyle(theme.textSecondary)
+                                    }
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(14)
